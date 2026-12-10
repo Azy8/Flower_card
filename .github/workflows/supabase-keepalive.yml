@@ -1,0 +1,45 @@
+# กัน Supabase (แพ็กเกจฟรี) ถูก pause เมื่อไม่มีการใช้งานครบ 7 วัน
+# ยิงคำขอเล็กๆ ไปที่ฐานข้อมูลสัปดาห์ละ 2 ครั้ง (จันทร์ + พฤหัส) → ห่างกันไม่เกิน 4 วัน
+# เผื่อ GitHub เลื่อนเวลารัน cron หรือรันพลาดไป 1 รอบ ก็ยังไม่ถึง 7 วัน
+#
+# ต้องตั้ง Repository secrets ก่อน (Settings → Secrets and variables → Actions):
+#   SUPABASE_URL             = ค่าเดียวกับ NEXT_PUBLIC_SUPABASE_URL
+#   SUPABASE_PUBLISHABLE_KEY = ค่าเดียวกับ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+# ห้ามใช้ service_role / secret key ที่นี่ — publishable key พอ (เรียกได้แค่สิ่งที่ anon ทำได้)
+#
+# หมายเหตุ: GitHub รัน schedule จากไฟล์บน default branch (main) เท่านั้น
+
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "0 2 * * 1,4" # 02:00 UTC = 09:00 เวลาลาว ทุกวันจันทร์และพฤหัส
+  workflow_dispatch: # กดรันเองได้จากแท็บ Actions (ไว้ทดสอบ)
+
+# ไม่ต้องใช้สิทธิ์ใดๆ ของ repo (least privilege)
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Supabase database
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::error::ยังไม่ได้ตั้ง secrets SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY"
+            exit 1
+          fi
+          # เรียก get_public_card ด้วย slug ที่ไม่มีอยู่จริง → DB ทำงานจริงแต่คืน null (ไม่มีข้อมูลการ์ดรั่ว)
+          # --fail-with-body: ถ้า HTTP ไม่ใช่ 2xx ให้ job ล้ม (GitHub จะส่งอีเมลแจ้ง)
+          curl --silent --show-error --fail-with-body \
+            --max-time 30 --retry 3 --retry-delay 10 \
+            -X POST "$SUPABASE_URL/rest/v1/rpc/get_public_card" \
+            -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"p_slug":"keepalive-ping"}'
+          echo
+          echo "Supabase ping OK"
